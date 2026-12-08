@@ -4,3 +4,4 @@ data/*.txt
 data/*.csv
 __pycache__/
 src/ryan/docs
+src/ryan/models/
