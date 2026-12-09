@@ -43,3 +43,30 @@ class RLinear(nn.Module):
         """
         predictions = self.linear(self.norm(X, mode="norm"))
         return self.norm(predictions, mode="denorm")
+
+
+class RLinearPerChannel(nn.Module):
+    """
+    Linear layer per channel, wrapped in RevIN. Combines the two fixes for
+    LTSFLinear: RevIN for distribution shift (as in RLinear) and separate
+    weights for channels with different characteristics (as in
+    LTSFLinearPerChannel).
+    """
+    def __init__(self, args: RLinearParams):
+        super().__init__()
+        self.args = args
+        self.norm = RevIN(num_features=args.num_channels, affine=False)
+        self.linears = nn.ModuleList([
+            nn.Linear(args.lookback_size, args.prediction_size) for i in range(args.num_channels)
+        ])
+
+    def forward(self, X: Tensor):
+        """
+        Input: (batch, num_channels, lookback_size)
+        Output: (batch, num_channels, prediction_size)
+
+        Each channel is one time series from the multivariate series.
+        """
+        X = self.norm(X, mode="norm")
+        outputs = [self.linears[i](X[:, i, :]) for i in range(X.shape[1])]
+        return self.norm(torch.stack(outputs, dim=1), mode="denorm")
