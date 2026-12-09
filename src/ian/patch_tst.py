@@ -161,10 +161,12 @@ class PatchTSTParams(NamedTuple):
     num_heads: int=16
     num_blocks: int=3
     dropout: float=0.2
+    use_revin: bool=True  # False disables RevIN normalization, e.g. for ablations.
 
     def __str__(self):
+        revin = "" if self.use_revin else ", RevIN=off"
         return f"PatchTST(M={self.num_channels}, L={self.lookback_size}," \
-            + f" T={self.prediction_size}, P={self.patch_size}, S={self.stride})"
+            + f" T={self.prediction_size}, P={self.patch_size}, S={self.stride}{revin})"
 
 
 class PatchTST(nn.Module):
@@ -184,8 +186,8 @@ class PatchTST(nn.Module):
         self.args = args
         self.num_patches = int((args.lookback_size - args.patch_size) / args.stride) + 2
 
-        # Normalization layer standardizes each channel individually.
-        self.norm = RevIN(num_features=args.num_channels, affine=False)
+        # Normalization layer standardizes each channel individually. None when disabled.
+        self.norm = RevIN(num_features=args.num_channels, affine=False) if args.use_revin else None
         self.patch = Patcher(args.patch_size, args.stride)
         self.embedding = PatchPositionalEmbedding(self.num_patches, args.patch_size, args.num_hiddens)
         self.dropout = nn.Dropout(args.dropout)
@@ -209,7 +211,9 @@ class PatchTST(nn.Module):
         batch, num_channels, _ = X.shape
 
         # (batch, num_channels, num_patches, patch_size)
-        patched_X = self.patch(self.norm(X, mode="norm"))
+        if self.norm is not None:
+            X = self.norm(X, mode="norm")
+        patched_X = self.patch(X)
         assert self.num_patches == patched_X.shape[2], \
             f"Expected num patches = {self.num_patches}. Actual = {patched_X.shape[2]}"
 
@@ -227,4 +231,6 @@ class PatchTST(nn.Module):
         # doesn't perform...
         patch_embeds = patch_embeds.unflatten(dim=0, sizes=(batch, num_channels))
         predictions = self.decoder(patch_embeds)
-        return self.norm(predictions, mode="denorm")
+        if self.norm is not None:
+            predictions = self.norm(predictions, mode="denorm")
+        return predictions
