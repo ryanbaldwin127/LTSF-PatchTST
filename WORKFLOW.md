@@ -37,6 +37,7 @@ How we write `finalreport.ipynb` together without merge conflicts. The outline i
 | Channel-mixing animation | `src/ian/patch_tst_weather.ipynb` | CSU weather |
 | Synthetic experiments: shift, multiple periods, dilation, RevIN ablations | `src/ian/synthetic_noise.ipynb` | synthetic |
 | Masking animation, pretraining results, robustness | `src/ryan/05_self_supervised.ipynb` | synthetic |
+| Model ladder: Linear → vanilla transformer → NLinear/DLinear → PatchTST | `src/ryan/experiments/02_model_ladder.ipynb` | synthetic, ETTh2, Weather |
 | Channel predictability, look-back and data-size sweeps | `src/ryan/experiments/01_channel_predictability.ipynb` | CSU, ETTh1 |
 
 ### Attention cost: where it currently is
