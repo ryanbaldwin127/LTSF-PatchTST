@@ -412,7 +412,7 @@ def make_split_histogram_plot(cases: list[tuple[pd.Series, str]], lookback_size=
     """
     Train vs. test values in two rows:
       top:    standardized with the training mean and std (StandardScaler, which every model gets);
-      bottom: then each look-back window minus its own last value (NLinear's per-window normalization).
+      bottom: then each lookback window minus its own last value (NLinear's per-window normalization).
     """
     fig, axes = plt.subplots(2, len(cases), figsize=(10, 6.4), sharey="row",
                              gridspec_kw={"wspace": 0.25, "hspace": 0.55})
@@ -432,7 +432,7 @@ def make_split_histogram_plot(cases: list[tuple[pd.Series, str]], lookback_size=
         mean, std = parts["train"].mean(), parts["train"].std()
         scaled = {name: ((parts[name] - mean) / std).to_numpy() for name in ("train", "test")}
 
-        # Every look-back window of each split, minus that window's last value.
+        # Every lookback window of each split, minus that window's last value.
         per_window = {}
         for name, z in scaled.items():
             windows = np.lib.stride_tricks.sliding_window_view(z, lookback_size)
@@ -458,7 +458,7 @@ def make_split_strategies_plot(L=8, T=4, n=100):
     """Schematic of three ways to split a series into train and test examples."""
 
     def example(ax, y, start, color):
-        # one example: look-back of L steps (light), then its target of T steps (solid)
+        # one example: lookback of L steps (light), then its target of T steps (solid)
         ax.add_patch(Rectangle((start, y - 0.16), L, 0.32, color=color, alpha=0.35, lw=0))
         ax.add_patch(Rectangle((start + L, y - 0.16), T, 0.32, color=color, lw=0))
 
@@ -1148,7 +1148,7 @@ def make_adder_series_plot(series: np.ndarray, n_show: int = 400):
 
 
 def make_token_design_animation(series: np.ndarray, start: int = 100) -> FuncAnimation:
-    """Three ways to turn the channels a, b, y of one short look-back window into transformer tokens."""
+    """Three ways to turn the channels a, b, y of one short lookback window into transformer tokens."""
     from matplotlib.colors import to_rgba
 
     Ld, P, S = 48, 16, 8                    # a short window so the tokens stay visible
@@ -1380,7 +1380,7 @@ SELF_SUPERVISED_MODEL_COLORS = {"from scratch": MUTED, "pretrained, linear probe
 # ---------------------------------------------------------------------------
 # Shapes used throughout this section
 # ---------------------------------------------------------------------------
-SELF_SUPERVISED_L, SELF_SUPERVISED_T, SELF_SUPERVISED_P = 336, 96, 12        # look-back, horizon, patch length (= stride: patches don't overlap)
+SELF_SUPERVISED_L, SELF_SUPERVISED_T, SELF_SUPERVISED_P = 336, 96, 12        # lookback, horizon, patch length (= stride: patches don't overlap)
 
 
 def make_pretraining_data_plot(pool, target, n_show=600):
