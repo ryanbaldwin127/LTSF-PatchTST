@@ -18,7 +18,7 @@ from matplotlib.patches import (ConnectionPatch, Ellipse, FancyArrowPatch,
                                 FancyBboxPatch, PathPatch, Rectangle)
 from matplotlib.path import Path as LinePath
 
-from final_report_data_utils import (SEED, SPLIT_RATIOS, HOURS_PER_DAY, _ar1,
+from final_report_data_utils import (DATA_DIR, SEED, SPLIT_RATIOS, HOURS_PER_DAY, _ar1,
                                      generate_realistic_series, split_parts)
 
 device = (
@@ -1364,4 +1364,155 @@ def make_token_design_plot(sweep: dict[tuple[int, int], dict[str, np.ndarray]]):
              "Drifting series a and b are generated the same way, so the first column averages them to even out "
              "chance differences between the two.",
              ha="left", va="top", fontsize=9.5, color=INK2, linespacing=1.4)
+    return fig, axes
+
+
+###################### Self-supervised rendering utils ######################
+# ---------------------------------------------------------------------------
+# Figures
+# ---------------------------------------------------------------------------
+SELF_SUPERVISED_RESULTS_PATH = DATA_DIR / "self_supervised_results.json"
+SELF_SUPERVISED_TRAIN_SIZES = [100, 400, 1600]      # labeled training windows per target channel
+SELF_SUPERVISED_MODELS = ["from scratch", "pretrained, linear probe", "pretrained, fine-tuned", "NLinear"]
+SELF_SUPERVISED_MODEL_COLORS = {"from scratch": MUTED, "pretrained, linear probe": "#8fb8ea",
+                   "pretrained, fine-tuned": SERIES[0], "NLinear": SERIES[1]}
+
+# ---------------------------------------------------------------------------
+# Shapes used throughout this section
+# ---------------------------------------------------------------------------
+SELF_SUPERVISED_L, SELF_SUPERVISED_T, SELF_SUPERVISED_P = 336, 96, 12        # look-back, horizon, patch length (= stride: patches don't overlap)
+
+
+def make_pretraining_data_plot(pool, target, n_show=600):
+    fig, axes = plt.subplots(5, 1, figsize=(11, 6), sharex=True, gridspec_kw={"hspace": 0.3})
+    for k, ax in enumerate(axes):
+        is_target = k == 4
+        ax.plot((target[0] if is_target else pool[k])[:n_show], color=SERIES[1] if is_target else SERIES[0], lw=1)
+        ax.set_ylabel("target" if is_target else f"pool {k}", rotation=0, ha="right", va="center", fontsize=10)
+        ax.set_yticks([])
+        tidy(ax, grid=False)
+    axes[-1].set_xlabel("time step")
+    fig.suptitle("Pretraining pool (blue) and a channel we want to forecast (orange)",
+                 x=0.125, y=0.95, ha="left", fontsize=13, fontweight="bold", color=INK)
+    return fig, axes
+
+
+def make_pretraining_scores_plot(results):
+    scores = results["scores"]
+    fig, ax = plt.subplots(figsize=(9, 4))
+    for name, color in SELF_SUPERVISED_MODEL_COLORS.items():
+        ax.plot(SELF_SUPERVISED_TRAIN_SIZES, scores[name], color=color, lw=2.2, marker="o", ms=5)
+    label_y = []                                    # direct labels, nudged apart so they don't overlap
+    for value, name in sorted((scores[name][-1], name) for name in SELF_SUPERVISED_MODEL_COLORS):
+        y = value if not label_y or value - label_y[-1] > 0.022 else label_y[-1] + 0.022
+        label_y.append(y)
+        ax.text(SELF_SUPERVISED_TRAIN_SIZES[-1] * 1.1, y, name, va="center", fontsize=9, color=SELF_SUPERVISED_MODEL_COLORS[name])
+    ax.set_xscale("log")
+    ax.minorticks_off()
+    ax.set_xticks(SELF_SUPERVISED_TRAIN_SIZES, [f"{n:,}" for n in SELF_SUPERVISED_TRAIN_SIZES])
+    ax.set_xlim(80, 5000)
+    ax.set_ylim(0, None)
+    ax.set_xlabel("training windows per target channel")
+    ax.set_ylabel("test MSE")
+    tidy(ax)
+    fig.suptitle("Pretraining pays off when labeled data is scarce",
+                 x=0.125, y=1.0, ha="left", fontsize=13, fontweight="bold", color=INK)
+    return fig, ax
+
+
+def make_masking_animation(results) -> FuncAnimation:
+    """One test window of a target channel: three random masks and their reconstructions, then a forecast."""
+    L, T, P = SELF_SUPERVISED_L, SELF_SUPERVISED_T, SELF_SUPERVISED_P
+    from matplotlib.colors import to_rgba
+    a = results["animation"]
+    x_win, y_win, forecast = np.array(a["x"]), np.array(a["y"]), np.array(a["forecast"])
+    masks, recons = [np.array(m) for m in a["masks"]], [np.array(r) for r in a["recons"]]
+    N, mean, t = L // P, x_win.mean(), np.arange(L)
+
+    fig, ax = plt.subplots(figsize=(11, 4.4), dpi=72)
+    fig.subplots_adjust(top=0.8, left=0.06, right=0.98, bottom=0.12)
+    caption = fig.text(0.06, 0.92, "", fontsize=12, fontweight="bold", color=INK)
+    sub = fig.text(0.06, 0.86, "", fontsize=9.5, color=INK2)
+    for k in range(N + 1):
+        ax.axvline(k * P - 0.5, color=GRID, lw=0.8, zorder=0)
+    seen, = ax.plot([], [], color=SERIES[0], lw=1.5)
+    hidden_true, = ax.plot([], [], color=MUTED, lw=1.2, ls="--")
+    recon_line, = ax.plot([], [], color=SERIES[1], lw=2)
+    future_true, = ax.plot([], [], color=MUTED, lw=1.2)
+    future_pred, = ax.plot([], [], color=SERIES[1], lw=2)
+    shades = [ax.axvspan(k * P - 0.5, (k + 1) * P - 0.5, color=to_rgba(HILITE, 0.18), lw=0, visible=False)
+              for k in range(N)]
+    ax.set_xlim(-5, L + T + 5)
+    ax.set_ylim(min(x_win.min(), y_win.min()) - 0.5, max(x_win.max(), y_win.max()) + 0.5)
+    ax.set_xlabel("time step")
+    tidy(ax)
+
+    def masked_series(values, mask, fill):
+        out = values.copy()
+        for k in np.where(mask)[0]:
+            out[k * P:(k + 1) * P] = fill
+        return out
+
+    def only_masked(values, mask):
+        out = np.full(L, np.nan)
+        for k in np.where(mask)[0]:
+            out[k * P:(k + 1) * P] = values[k * P:(k + 1) * P]
+        return out
+
+    schedule = []
+    for r in range(3):
+        schedule += [("patches", r)] * (2 if r == 0 else 1) + [("mask", r)] * 2 + [("recon", r)] * 3
+    schedule += [("forecast", None)] * 5
+
+    def draw(i):
+        kind, r = schedule[i]
+        for f in (seen, hidden_true, recon_line, future_true, future_pred):
+            f.set_data([], [])
+        for k, s in enumerate(shades):
+            s.set_visible(kind in ("mask", "recon") and masks[r][k])
+        if kind == "patches":
+            caption.set_text(f"Pretraining: cut the look-back into {N} patches of {P} steps (no overlap)")
+            sub.set_text("No labels needed: the series itself is the training signal.")
+            seen.set_data(t, x_win)
+        elif kind == "mask":
+            caption.set_text(f"Hide {masks[r].sum()} random patches (40%): the model sees zeros there")
+            sub.set_text("After RevIN a zero is the window's mean, so a hidden patch looks like a flat line. "
+                         f"Mask {r + 1} of 3: a new random mask every time.")
+            seen.set_data(t, masked_series(x_win, masks[r], mean))
+        elif kind == "recon":
+            caption.set_text("Reconstruct the hidden patches from the visible ones")
+            sub.set_text("Orange: the pretrained model's guess. Dashed: the true values it never saw. "
+                         "The loss is measured only on the hidden patches.")
+            seen.set_data(t, masked_series(x_win, masks[r], np.nan))
+            hidden_true.set_data(t, only_masked(x_win, masks[r]))
+            recon_line.set_data(t, only_masked(recons[r], masks[r]))
+        else:
+            caption.set_text("Then swap the reconstruction head for a forecasting head")
+            sub.set_text(f"Fine-tuned on only 100 windows per channel: forecast of the next {T} steps "
+                         "(orange) against the truth (grey).")
+            seen.set_data(t, x_win)
+            future_true.set_data(np.arange(L, L + T), y_win)
+            future_pred.set_data(np.arange(L, L + T), forecast)
+        return []
+
+    anim = FuncAnimation(fig, draw, frames=len(schedule), interval=700, blit=False)
+    plt.close(fig)
+    return anim
+
+
+def make_robustness_plot(results):
+    corruptions = ["clean", "30% missing", "2% spikes"]
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4), sharey=True, gridspec_kw={"wspace": 0.08})
+    for ax, n in zip(axes, (100, 1600)):
+        for j, name in enumerate(SELF_SUPERVISED_MODELS):
+            vals = [results["robustness"][f"{n}|{c}"][name] for c in corruptions]
+            ax.bar(np.arange(3) + (j - 1.5) * 0.2, vals, width=0.19, color=SELF_SUPERVISED_MODEL_COLORS[name],
+                   label=name if n == 100 else None)
+        ax.set_xticks(range(3), corruptions)
+        ax.set_title(f"trained on {n:,} windows per channel", loc="left", fontsize=10.5, fontweight="bold")
+        tidy(ax)
+    axes[0].set_ylabel("test MSE")
+    axes[0].legend(frameon=False, fontsize=9, loc="upper left")
+    fig.suptitle("Corrupted look-back windows at test time",
+                 x=0.125, y=1.02, ha="left", fontsize=13, fontweight="bold", color=INK)
     return fig, axes
